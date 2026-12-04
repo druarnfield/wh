@@ -49,7 +49,7 @@ def test_frame_executes_and_converts(defs, con):
 
 def test_view_registers_on_the_connection(defs, con):
     make(defs, con).view("junk_view")
-    assert con.sql("SELECT removals FROM junk_view").fetchone() == (4,)
+    assert con.sql("SELECT removals FROM junk_view").fetchall() == [(4,)]
 
 
 def test_widget_context_resolves_at_slice_time(defs, con):

@@ -25,7 +25,10 @@ from .timegrain import period_end
 # scalar keys that carry meaning; everything else scalar is serializer noise
 _KEEP = {"class", "type", "function_name", "schema", "distinct", "value",
          "is_operator", "catalog",
-         "id", "try_cast"}   # type descriptors: CAST targets are semantics
+         "id", "try_cast",   # type descriptors: CAST targets are semantics
+         # DuckDB 2 writes a constant as literal: {kind, text} where 1.x wrote
+         # value: {type, value}. Without these a changed literal hashes the same.
+         "kind", "text"}
 _FOLD = {"function_name", "schema", "catalog"}      # SQL-case-insensitive
 
 
@@ -51,7 +54,7 @@ def _project(node):
 
 
 def _fragment_projection(con, fact: str, sql: str, described: str):
-    (raw,) = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchone()
+    (raw,) = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0]
     tree = json.loads(raw)
     if tree.get("error"):
         raise SemanticsError(f"unparseable {described}: {tree.get('error_message')}")
@@ -154,7 +157,7 @@ def capture_data(c, model: Model, compiled, args: dict) -> dict:
     if compiled.scan_lo:
         (fact_min,) = c.execute(
             f"SELECT min({model.time_column}) FROM {model.fact}"
-        ).fetchone()
+        ).fetchall()[0]
         for cmp, lo in compiled.scan_lo.items():
             if lo is None:
                 coverage = "unbounded window"
@@ -205,7 +208,7 @@ def _refreshed_at(c, table: str):
         (ts,) = c.execute(
             "SELECT max(extracted_at) FROM _mirror.meta "
             "WHERE schema_name = ? AND table_name = ?", [schema, name],
-        ).fetchone()
+        ).fetchall()[0]
     except duckdb.Error:
         return None                      # no _mirror.meta (not a mirror file)
     return _iso(ts) if ts is not None else None

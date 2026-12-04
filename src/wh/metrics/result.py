@@ -56,7 +56,7 @@ class Slice:
     def _anchor(self):
         (anchor,) = self._con().execute(
             f"SELECT max({self._model.time_column}) FROM {self._model.fact}"
-        ).fetchone()
+        ).fetchall()[0]
         if anchor is None:
             raise SemanticsError(
                 f"cannot anchor relative time: {self._model.fact} has no "
@@ -232,7 +232,7 @@ class BoundModel:
         lo, hi = self._ws.con.execute(
             f"SELECT CAST(min({self._model.time_column}) AS DATE), "
             f"CAST(max({self._model.time_column}) AS DATE) FROM {self._model.fact}"
-        ).fetchone()
+        ).fetchall()[0]
         if lo is None:
             raise SemanticsError(
                 f"{self._model.fact} has no {self._model.time_column} values "
@@ -251,7 +251,7 @@ class BoundModel:
 def _bound_anchor(ws, model):
     (anchor,) = ws.con.execute(
         f"SELECT max({model.time_column}) FROM {model.fact}"
-    ).fetchone()
+    ).fetchall()[0]
     if anchor is None:
         raise SemanticsError(
             f"cannot anchor relative time: {model.fact} has no "

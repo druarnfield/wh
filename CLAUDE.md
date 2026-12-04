@@ -93,6 +93,7 @@ SQL Server. Excel/CSV readers for messy business files. Oracle later.
   DuckDB upgrade can't shift hashes; only structural renames could, and
   the stamped duckdb version explains those. Don't "improve" it to
   keep-all-minus-noise; the allowlist IS the stability mechanism.
+  DuckDB 2 was such a rename (constants): see the DuckDB 2 gotcha.
 - Test harness COMPLETE (2026-07-21): trust-contract layers per
   `docs/plans/2026-07-21-metrics-test-harness.md` — generative spec
   vocabulary (`tests/metrics/strategies.py`), independent oracle +
@@ -252,6 +253,18 @@ SQL Server. Excel/CSV readers for messy business files. Oracle later.
   `duckdb_tables() WHERE database_name = 'prev'`. TIMESTAMPTZ results need
   pytz — `_mirror.meta.extracted_at` is plain TIMESTAMP (UTC) instead.
   `.arrow()` on a result is a lazy reader; use `.to_arrow_table()`.
+- DuckDB 2 (works on 1.5.4 and 2.0.1; fixed 2026-12-04, it broke
+  `wh mirror` outright): a connection whose last SELECT was not read to the
+  end refuses `register()` / `unregister()` with ResourceInUseException.
+  `fetchone()` does not finish a result; `fetchall()` does. So: read
+  one-row results with `.fetchall()[0]`, and call `mirror.settle(con)`
+  before every `register` / `unregister` (it aborts a pending result, the
+  caller's included). The `Workspace.con` liveness probe must be fetched
+  too, or every `self.con.x()` re-arms the error. Relations lost
+  `fetchone()`. `json_serialize_sql` writes a constant as
+  `literal: {kind, text}` where 1.x wrote `value: {type, value}`: `kind`
+  and `text` are in `_KEEP`, and a measure's hash therefore DIFFERS between
+  DuckDB 1.x and 2.x (the stamped version says which).
 - `yaml.safe_dump` sorts keys — tests asserting "first source is default"
   must dump with `sort_keys=False`.
 - Bash: `pytest | tail` swallows pytest's exit code; `set -o pipefail` before

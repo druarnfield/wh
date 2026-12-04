@@ -45,7 +45,7 @@ def _fact_columns(con, model: Model) -> set[str]:
 
 
 def _column_refs(con, sql: str, described: str) -> list[list[str]]:
-    (raw,) = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchone()
+    (raw,) = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0]
     tree = json.loads(raw)
     if tree.get("error"):
         raise SemanticsError(
@@ -70,7 +70,7 @@ def _column_refs(con, sql: str, described: str) -> list[list[str]]:
 def _table_refs(con, sql: str, described: str) -> list[tuple[str, str]]:
     """(schema, table) for every BASE_TABLE node in the parse tree —
     empty schema when the reference is unqualified."""
-    (raw,) = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchone()
+    (raw,) = con.execute("SELECT json_serialize_sql(?)", [sql]).fetchall()[0]
     tree = json.loads(raw)
     if tree.get("error"):
         raise SemanticsError(
@@ -181,7 +181,7 @@ def _explain_representative_query(con, model: Model) -> None:
 def _check_dim_key_unique(con, dim) -> None:
     n, d = con.execute(
         f"SELECT count(*), count(DISTINCT {dim.key_column}) FROM {dim.table}"
-    ).fetchone()
+    ).fetchall()[0]
     if n != d:
         raise SemanticsError(
             f"dimension table {dim.table} has duplicate {dim.key_column} values "
@@ -199,7 +199,7 @@ def _orphan_warning(con, model: Model, dname: str, ref) -> str | None:
         FROM {model.fact} AS f
         LEFT JOIN {dim.table} AS d ON f.{ref.fact_column} = d.{dim.key_column}
         WHERE f.{ref.fact_column} IS NOT NULL
-    """).fetchone()
+    """).fetchall()[0]
     if not orphans:
         return None
     pct = 100.0 * rows / total if total else 0.0
