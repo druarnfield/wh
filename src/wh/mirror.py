@@ -43,6 +43,17 @@ CREATE TABLE IF NOT EXISTS _mirror.meta (
 """
 
 
+def settle(con) -> None:
+    """Drop any result the connection still has pending, before register()
+    or unregister(). From DuckDB 2 a connection whose last SELECT was not
+    read to the end refuses both (ResourceInUseException); a result the
+    caller has stopped reading is theirs to lose, as with any new execute().
+    DuckDB 1.x has no abort() and no such rule."""
+    abort = getattr(con, "abort", None)
+    if abort is not None:
+        abort()
+
+
 def sql_str(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
@@ -102,6 +113,7 @@ def _load_table(
     con.execute(f'CREATE SCHEMA IF NOT EXISTS "{spec.schema_in_duckdb}"')
     src = extract(spec)
     if spec.mode == "native":
+        settle(con)
         con.register("_mirror_src", src)
         try:
             con.execute(f"CREATE TABLE {spec.qualified} AS SELECT * FROM _mirror_src")
@@ -109,9 +121,10 @@ def _load_table(
                 con.execute(
                     f"COMMENT ON TABLE {spec.qualified} IS {sql_str(spec.description)}"
                 )
-            (count,) = con.execute(f"SELECT count(*) FROM {spec.qualified}").fetchone()
+            (count,) = con.execute(f"SELECT count(*) FROM {spec.qualified}").fetchall()[0]
             return count, None
         finally:
+            settle(con)
             con.unregister("_mirror_src")
 
     rel_path = Path(spec.schema_in_duckdb) / f"{spec.name}.parquet"
@@ -121,7 +134,7 @@ def _load_table(
 
     (count,) = con.execute(
         f"SELECT count(*) FROM read_parquet({sql_str(str(staging_file))})"
-    ).fetchone()
+    ).fetchall()[0]
     return count, final_parquet_dir / rel_path
 
 
@@ -150,7 +163,7 @@ def _prev_has(con, name: str, schema: str) -> bool:
         "SELECT count(*) FROM duckdb_tables() "
         "WHERE database_name = '_wh_prev' AND schema_name = ? AND table_name = ?",
         [schema, name],
-    ).fetchone()
+    ).fetchall()[0]
     return n > 0
 
 

@@ -11,6 +11,7 @@ from .errors import ConfigError, SourceError, WhError
 # NOTE: must be `from .mirror import ...` — `from . import mirror` returns the
 # wh.mirror() FUNCTION defined in __init__.py, which shadows this module.
 from .mirror import build as _build
+from .mirror import settle
 
 
 def _split_table(table: str) -> tuple[str, str]:
@@ -53,7 +54,9 @@ class Workspace:
         """
         if self._con is not None:
             try:
-                self._con.execute("SELECT 1")
+                # read to the end: from DuckDB 2 an unread result blocks the
+                # caller's next register()
+                self._con.execute("SELECT 1").fetchall()
             except duckdb.Error:
                 self._con = None                    # was closed; reopen
         if self._con is None:
@@ -152,6 +155,7 @@ class Workspace:
         con = self.con
         extractor = MssqlExtractor(self._source(source))
         try:
+            settle(con)
             con.register("_wh_land_src", extractor.query(sql))
             try:
                 con.execute(f"CREATE SCHEMA IF NOT EXISTS {_qi(schema)}")
@@ -164,10 +168,11 @@ class Workspace:
                     # a mid-stream source failure surfaces here, via DuckDB
                     raise SourceError(f"landing '{table}' failed: {e}") from e
             finally:
+                settle(con)
                 con.unregister("_wh_land_src")
         finally:
             extractor.close()
-        (count,) = con.execute(f"SELECT count(*) FROM {qualified}").fetchone()
+        (count,) = con.execute(f"SELECT count(*) FROM {qualified}").fetchall()[0]
         return count
 
     def push(
@@ -199,6 +204,8 @@ class Workspace:
     def register(self, frame, name: str) -> None:
         """Make any dataframe queryable (as `name`) on the session connection."""
         from .frames import to_arrow
+
+        settle(self.con)
 
         self.con.register(name, to_arrow(frame))
 
@@ -268,6 +275,7 @@ class Workspace:
         schema, name = _split_table(table)
         qualified = f"{_qi(schema)}.{_qi(name)}"
         con = self.con
+        settle(con)
         con.register("_wh_file_src", obj)
         try:
             con.execute(f"CREATE SCHEMA IF NOT EXISTS {_qi(schema)}")
@@ -278,8 +286,9 @@ class Workspace:
             except duckdb.Error as e:
                 raise WhError(f"landing '{table}' failed: {e}") from e
         finally:
+            settle(con)
             con.unregister("_wh_file_src")
-        (count,) = con.execute(f"SELECT count(*) FROM {qualified}").fetchone()
+        (count,) = con.execute(f"SELECT count(*) FROM {qualified}").fetchall()[0]
         return count
 
     def read_excel(
